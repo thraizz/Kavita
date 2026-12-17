@@ -147,4 +147,15 @@ public class KoreaderServiceTests(ITestOutputHelper helper) : AbstractDbTest(hel
         Assert.Equal(29, row.PagesRead);
         Assert.Null(row.BookScrollId);
     }
+
+    [Theory]
+    [InlineData(DateTimeKind.Utc)]
+    [InlineData(DateTimeKind.Unspecified)] // what EF returns
+    public void Timestamp_IsUtcRegardlessOfServerTimeZone(DateTimeKind kind)
+    {
+        var dto = new KoreaderBookDtoBuilder(Hash)
+            .WithTimestamp(new DateTime(2026, 12, 17, 16, 42, 31, kind)).Build();
+
+        Assert.Equal(1797525751, dto.timestamp);
+    }
 }

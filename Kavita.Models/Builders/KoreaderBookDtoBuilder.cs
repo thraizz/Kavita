@@ -47,7 +47,8 @@ public class KoreaderBookDtoBuilder : IEntityBuilder<KoreaderBookDto>
     public KoreaderBookDtoBuilder WithTimestamp(DateTime? lastModifiedUtc)
     {
        var time = lastModifiedUtc ?? new DateTime(0, DateTimeKind.Utc);
-       _dto.timestamp = new DateTimeOffset(time).ToUnixTimeSeconds();
+       // EF returns Kind=Unspecified, which DateTimeOffset would read as server local time
+       _dto.timestamp = new DateTimeOffset(DateTime.SpecifyKind(time, DateTimeKind.Utc)).ToUnixTimeSeconds();
         return this;
     }
 }
