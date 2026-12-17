@@ -66,6 +66,12 @@ public class KoreaderService(
         // Update the bookScrollId if possible
         var reportedProgress = koreaderBookDto.progress;
         KoreaderHelper.UpdateProgressDto(userProgressDto, koreaderBookDto.progress);
+        if (userProgressDto.PageNum < 0 || (file.Pages > 0 && userProgressDto.PageNum > file.Pages))
+        {
+            // Saving would cap it to the last page and mark the book as read
+            logger.LogWarning("Ignoring KOReader progress outside of the book: {KoreaderProgress}", reportedProgress.Sanitize());
+            return;
+        }
         KoreaderHelper.MarkFinishedAtEnd(userProgressDto, file.Pages, koreaderBookDto.percentage, file.Format);
 
         logger.LogDebug("Converted KOReader progress from {ProgressEncoding} to Page {PageNum} with ScrollId: {ScrollId}. For Chapter {ChapterId} in Series {SeriesId}",
@@ -75,7 +81,7 @@ public class KoreaderService(
         // Normal saving from kavita will be //body/h2[1]
         if (!await readerService.SaveReadingProgress(userProgressDto, userId, countFromPreviousProgress: true)) return;
 
-        if (file.Format == MangaFormat.Epub)
+        if (file.Format == MangaFormat.Epub && KoreaderPosition.IsValid(reportedProgress, koreaderBookDto.percentage, file.Pages))
         {
             await positionStore.Save(userId, file.ChapterId, new KoreaderPosition(koreaderBookDto.document, reportedProgress,
                 koreaderBookDto.percentage, userProgressDto.PageNum, userProgressDto.BookScrollId, DateTime.UtcNow), ct);

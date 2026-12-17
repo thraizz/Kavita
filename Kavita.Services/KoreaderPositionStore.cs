@@ -1,5 +1,6 @@
 using System;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Kavita.API.Services;
@@ -14,12 +15,22 @@ public record KoreaderPosition(string Document, string Progress, float Percentag
     /// <summary>
     /// True while Kavita's progress still points at this place. Progress without a scroll id only says "somewhere in
     /// this section" (some API clients never send one), which does not contradict the exact position.
+    /// Page 0 is also what "mark unread" and "reread" write, so there any later change counts as a new start.
     /// </summary>
     public bool Matches(string document, ProgressDto? progress) =>
         progress != null
         && string.Equals(Document, document, StringComparison.OrdinalIgnoreCase)
         && PageNum == progress.PageNum
+        && (PageNum > 0 || progress.LastModifiedUtc <= UpdatedUtc)
         && (string.IsNullOrEmpty(progress.BookScrollId) || progress.BookScrollId == BookScrollId);
+
+    /// <summary>Only real places in this book are handed on to other devices; anything else would move them to the start.</summary>
+    public static bool IsValid(string progress, float percentage, int sections)
+    {
+        var match = Regex.Match(progress, @"^/body/DocFragment\[(\d{1,6})\]", RegexOptions.None, TimeSpan.FromSeconds(1));
+        return match.Success && int.Parse(match.Groups[1].Value) is var section && section >= 1 && section <= sections
+               && percentage is >= 0 and <= 1;
+    }
 }
 
 public interface IKoreaderPositionStore
@@ -45,17 +56,21 @@ public class KoreaderPositionStore(IDirectoryService directoryService, ILogger<K
         if (string.IsNullOrWhiteSpace(position.Progress) || position.Progress.Length > MaxProgressLength) return;
 
         var fs = directoryService.FileSystem;
+        var target = FilePath(userId, chapterId);
+        var temp = $"{target}.{Guid.NewGuid():N}.tmp";
         try
         {
             fs.Directory.CreateDirectory(Folder);
-            var target = FilePath(userId, chapterId);
-            var temp = $"{target}.{Guid.NewGuid():N}.tmp";
             await fs.File.WriteAllTextAsync(temp, JsonSerializer.Serialize(position), ct);
             fs.File.Move(temp, target, true);
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Could not store the KOReader position for Chapter {ChapterId}", chapterId);
+        }
+        finally
+        {
+            if (fs.File.Exists(temp)) fs.File.Delete(temp);
         }
     }
 

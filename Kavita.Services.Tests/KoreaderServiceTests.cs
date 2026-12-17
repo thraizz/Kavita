@@ -125,6 +125,42 @@ public class KoreaderServiceTests(ITestOutputHelper helper) : AbstractDbTest(hel
         Assert.Equal(next, (await service.GetProgress(Hash, userId)).progress);
     }
 
+    [Theory]
+    [InlineData("garbage", 0.5f)]
+    [InlineData("5", 0.5f)]
+    [InlineData("#_doc_fragment_24", 0.2f)]
+    [InlineData("/body/DocFragment[999].0", 0.2f)]
+    [InlineData("/body/DocFragment[0].0", 0.2f)]
+    [InlineData("/body/DocFragment[24]/body/div/p[1]/text().0", 7.5f)]
+    public async Task GetProgress_NeverReturnsAnInvalidPosition(string progress, float percentage)
+    {
+        var (service, _, userId, _) = await Setup();
+
+        await service.SaveProgress(Sync(progress, percentage), userId);
+        var result = await service.GetProgress(Hash, userId);
+
+        Assert.StartsWith("/body/DocFragment[", result.progress);
+        Assert.DoesNotContain("999", result.progress);
+        Assert.InRange(result.percentage, 0, 1);
+    }
+
+    [Fact]
+    public async Task GetProgress_FirstSection_KeepsExactPositionUntilTheBookIsRestarted()
+    {
+        var (service, context, userId, chapterId) = await Setup();
+        const string first = "/body/DocFragment[1]/body/div/div[2]/p[8]/text().40";
+        await service.SaveProgress(Sync(first, 0.012f), userId);
+        Assert.Equal(first, (await service.GetProgress(Hash, userId)).progress);
+
+        await Task.Delay(20);
+        var row = await context.AppUserProgresses.SingleAsync(p => p.ChapterId == chapterId);
+        row.BookScrollId = null;
+        row.LastModifiedUtc = DateTime.UtcNow;
+        await context.SaveChangesAsync();
+
+        Assert.Equal("/body/DocFragment[1].0", (await service.GetProgress(Hash, userId)).progress);
+    }
+
     [Fact]
     public async Task GetProgress_DamagedPositionFile_FallsBack()
     {

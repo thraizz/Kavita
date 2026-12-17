@@ -229,7 +229,9 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
             var hadProgress = userProgress != null;
 
             // Don't create an empty progress record if there isn't any progress. This prevents Last Read date from being updated when opening a chapter
-            if (userProgress == null && progressDto.PageNum == 0) return true;
+            // Sync clients (KOReader) only report after reading, so a place inside the first section is progress.
+            var syncedPlace = countFromPreviousProgress && !string.IsNullOrEmpty(progressDto.BookScrollId);
+            if (userProgress == null && progressDto.PageNum == 0 && !syncedPlace) return true;
             if (oldProgress == progressDto.PageNum && userProgress?.BookScrollId == progressDto.BookScrollId) return true;
 
             logger.LogDebug("Saving Progress on Series {SeriesId}, Chapter {ChapterId} to Page {PageNum}", progressDto.SeriesId, progressDto.ChapterId, progressDto.PageNum);

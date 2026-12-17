@@ -109,9 +109,10 @@ public static partial class KoreaderHelper
             // Handle cases like: /body/DocFragment[10].0
             if (path.Length >= 3)
             {
-                progress.PageNum = GetPageNumber(path);
-                // Otherwise the scroll id of the previously stored section would be kept for this one
-                progress.BookScrollId = null;
+                var section = GetPageNumber(path);
+                // The scroll id belongs to its section. Within the same one it stays: reading time is counted from it.
+                if (section != progress.PageNum) progress.BookScrollId = null;
+                progress.PageNum = section;
             }
             return;
         }
