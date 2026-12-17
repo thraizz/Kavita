@@ -20,6 +20,7 @@ public class KoreaderService(
     IReaderService readerService,
     IUnitOfWork unitOfWork,
     ILocalizationService localizationService,
+    IKoreaderPositionStore positionStore,
     ILogger<KoreaderService> logger)
     : IKoreaderService
 {
@@ -72,8 +73,15 @@ public class KoreaderService(
             userProgressDto.ChapterId, userProgressDto.SeriesId);
 
         // Normal saving from kavita will be //body/h2[1]
-        if (await readerService.SaveReadingProgress(userProgressDto, userId, countFromPreviousProgress: true)
-            && HardcoverSyncService.Token != null)
+        if (!await readerService.SaveReadingProgress(userProgressDto, userId, countFromPreviousProgress: true)) return;
+
+        if (file.Format == MangaFormat.Epub)
+        {
+            await positionStore.Save(userId, file.ChapterId, new KoreaderPosition(koreaderBookDto.document, reportedProgress,
+                koreaderBookDto.percentage, userProgressDto.PageNum, userProgressDto.BookScrollId, DateTime.UtcNow), ct);
+        }
+
+        if (HardcoverSyncService.Token != null)
         {
             var percentage = koreaderBookDto.percentage > 0 ? koreaderBookDto.percentage
                 : file.Pages > 0 ? (float) userProgressDto.PageNum / file.Pages : 0;
@@ -108,12 +116,17 @@ public class KoreaderService(
             koreaderProgress = KoreaderHelper.GetKoreaderPosition(progressDto, file.Pages);
         }
 
+        // Prefer the exact position a KOReader client sent, as long as nothing has moved the progress since
+        var exact = file.Format == MangaFormat.Epub ? await positionStore.Get(userId, file.ChapterId, ct) : null;
+        if (exact != null && !exact.Matches(bookHash, progressDto)) exact = null;
+
         var response = new KoreaderBookDtoBuilder(bookHash)
-            .WithProgress(koreaderProgress)
+            .WithProgress(exact?.Progress ?? koreaderProgress)
             .WithPercentage(progressDto?.PageNum, file.Pages)
             .WithDeviceId(settingsDto.InstallId, userId)
-            .WithTimestamp(progressDto?.LastModifiedUtc)
+            .WithTimestamp(exact != null && exact.UpdatedUtc > progressDto!.LastModifiedUtc ? exact.UpdatedUtc : progressDto?.LastModifiedUtc)
             .Build();
+        if (exact is { Percentage: > 0 }) response.percentage = exact.Percentage;
 
         logger.LogDebug("Responding to KOReader with Page {PageNum}, Scroll Id: {ScrollId}, and Progress: {Progress}",
             progressDto?.PageNum, response.progress.Sanitize(), response.percentage);

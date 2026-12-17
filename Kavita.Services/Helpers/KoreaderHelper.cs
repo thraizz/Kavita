@@ -110,6 +110,8 @@ public static partial class KoreaderHelper
             if (path.Length >= 3)
             {
                 progress.PageNum = GetPageNumber(path);
+                // Otherwise the scroll id of the previously stored section would be kept for this one
+                progress.BookScrollId = null;
             }
             return;
         }
